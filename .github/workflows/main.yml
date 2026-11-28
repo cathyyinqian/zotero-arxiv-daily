@@ -10,30 +10,50 @@ permissions:
 jobs:
   calculate-and-send:
     runs-on: ubuntu-latest
+    env:
+      TZ: Asia/Shanghai
+      PYTHONPATH: src
+      PYTHON_DOTENV_DISABLED: "1"
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
 
       - name: Setup uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+        with:
+          enable-cache: false
 
-      - name: Run script
+      - name: Install locked dependencies
+        run: uv sync --frozen --no-dev
+
+      - name: Load custom settings
         env:
-          TZ: Asia/Shanghai
-          PYTHONPATH: src
+          CUSTOM_CONFIG: ${{ secrets.CUSTOM_CONFIG }}
+        run: |
+          if [ -n "$CUSTOM_CONFIG" ]; then
+            umask 077
+            printf '%s\n' "$CUSTOM_CONFIG" > config/custom.yaml
+          fi
+
+      - name: Read selected Zotero records
+        env:
           ZOTERO_ID: ${{ secrets.ZOTERO_ID }}
           ZOTERO_KEY: ${{ secrets.ZOTERO_KEY }}
-          SENDER: ${{ secrets.SENDER }}
-          RECEIVER: ${{ secrets.RECEIVER }}
-          SENDER_PASSWORD: ${{ secrets.SENDER_PASSWORD }}
+        run: .venv/bin/python scripts/cloud_digest.py prepare
+
+      - name: Rank papers and render the digest
+        env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_API_BASE: ${{ secrets.OPENAI_API_BASE || 'https://api.deepseek.com' }}
           LLM_ENABLED: ${{ vars.LLM_ENABLED || 'false' }}
           LLM_MODEL: ${{ vars.LLM_MODEL || 'deepseek-flash' }}
-          CUSTOM_CONFIG: ${{ vars.CUSTOM_CONFIG }}
-        run: |
-          if [ -n "$CUSTOM_CONFIG" ]; then
-            printf '%s\n' "$CUSTOM_CONFIG" > config/custom.yaml
-          fi
-          uv run --frozen python scripts/check_setup.py --send
-          uv run --frozen src/zotero_arxiv_daily/main.py executor.debug=false executor.dry_run=false
+        run: .venv/bin/python scripts/cloud_digest.py render
+
+      - name: Send the digest
+        env:
+          SENDER: ${{ secrets.SENDER }}
+          RECEIVER: ${{ secrets.RECEIVER }}
+          SENDER_PASSWORD: ${{ secrets.SENDER_PASSWORD }}
+        run: .venv/bin/python scripts/cloud_digest.py send

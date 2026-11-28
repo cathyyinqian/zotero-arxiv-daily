@@ -76,3 +76,22 @@ def test_get_block_html_contains_all_fields():
 def test_get_empty_html():
     html = get_empty_html()
     assert "今日无更新" in html
+
+
+def test_bilingual_email_preserves_original_and_escapes_untrusted_text():
+    paper = make_sample_paper(title="A <new> method", abstract="Research A & B.", tldr="Short TLDR",
+                              authors=["<Author>"], pdf_url="javascript:alert(1)")
+    paper.title_zh = "新<方法>"
+    paper.abstract_zh = "摘要 & 研究"
+    html = render_email([paper], bilingual=True)
+    for text in ["A &lt;new&gt; method", "Research A &amp; B.", "&lt;Author&gt;",
+                 "新&lt;方法&gt;", "摘要 &amp; 研究", "中文摘要（机器翻译）", "English abstract"]:
+        assert text in html
+    assert "Short TLDR" not in html
+    assert 'href=' not in html
+
+
+def test_bilingual_fallback_is_visible():
+    html = render_email([make_sample_paper()], bilingual=True)
+    assert "本次未能生成中文译文" in html
+    assert "Sample Paper Title" in html

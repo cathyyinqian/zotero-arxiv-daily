@@ -1,5 +1,7 @@
 from .protocol import Paper
 import math
+from html import escape
+from urllib.parse import urlsplit
 
 
 framework = """
@@ -55,7 +57,31 @@ def get_empty_html():
   """
   return block_template
 
-def get_block_html(title:str, authors:str, rate:str, tldr:str, pdf_url:str, affiliations:str=None):
+def pdf_link(url):
+    if not url or any(char.isspace() or ord(char) < 32 or char == chr(92) for char in url):
+        return ""
+    try:
+        parsed = urlsplit(url)
+        if parsed.scheme not in {"https", "http"} or not parsed.hostname or parsed.username is not None:
+            return ""
+    except ValueError:
+        return ""
+    return f'<a href="{escape(url)}" style="font-weight:bold">PDF</a>'
+
+
+def get_block_html(title, authors, rate, tldr, pdf_url, affiliations=None, *,
+                   bilingual=False, title_zh=None, abstract_zh=None):
+    title_html = escape(title or "")
+    summary_html = escape(tldr or "")
+    if bilingual:
+        unavailable = "本次未能生成中文译文"
+        title_html = (f'<div lang="zh-Hans">{escape(title_zh or unavailable)}</div>'
+                      f'<div lang="en" style="font-size:16px">{title_html}</div>')
+        summary_html = (f'<p lang="zh-Hans"><strong>中文摘要（机器翻译）</strong><br>'
+                        f'{escape(abstract_zh or unavailable)}</p>'
+                        f'<p lang="en"><strong>English abstract</strong><br>{summary_html}</p>')
+    else:
+        summary_html = "<strong>TLDR:</strong> " + summary_html
     block_template = """
     <table border="0" cellpadding="0" cellspacing="0" width="100%" style="font-family: Arial, sans-serif; border: 1px solid #ddd; border-radius: 8px; padding: 16px; background-color: #f9f9f9;">
     <tr>
@@ -77,18 +103,20 @@ def get_block_html(title:str, authors:str, rate:str, tldr:str, pdf_url:str, affi
     </tr>
     <tr>
         <td style="font-size: 14px; color: #333; padding: 8px 0;">
-            <strong>TLDR:</strong> {tldr}
+            {tldr}
         </td>
     </tr>
 
     <tr>
         <td style="padding: 8px 0;">
-            <a href="{pdf_url}" style="display: inline-block; text-decoration: none; font-size: 14px; font-weight: bold; color: #fff; background-color: #d9534f; padding: 8px 16px; border-radius: 4px;">PDF</a>
+            {pdf_link}
         </td>
     </tr>
 </table>
 """
-    return block_template.format(title=title, authors=authors,rate=rate, tldr=tldr, pdf_url=pdf_url, affiliations=affiliations)
+    return block_template.format(title=title_html, authors=escape(authors), rate=escape(str(rate)),
+                                 tldr=summary_html, pdf_link=pdf_link(pdf_url),
+                                 affiliations=escape(affiliations or ""))
 
 def get_stars(score:float):
     full_star = '<span class="full-star">⭐</span>'
@@ -107,7 +135,7 @@ def get_stars(score:float):
         return '<div class="star-wrapper">'+full_star * full_star_num + half_star * half_star_num + '</div>'
 
 
-def render_email(papers:list[Paper]) -> str:
+def render_email(papers:list[Paper], *, bilingual=False) -> str:
     parts = []
     if len(papers) == 0 :
         return framework.replace('__CONTENT__', get_empty_html())
@@ -128,7 +156,9 @@ def render_email(papers:list[Paper]) -> str:
                 affiliations += ', ...'
         else:
             affiliations = 'Unknown Affiliation'
-        parts.append(get_block_html(p.title, authors, rate, p.tldr, p.pdf_url, affiliations))
+        parts.append(get_block_html(p.title, authors, rate, p.abstract if bilingual else p.tldr,
+                                    p.pdf_url, affiliations, bilingual=bilingual,
+                                    title_zh=p.title_zh, abstract_zh=p.abstract_zh))
 
     content = '<br>' + '</br><br>'.join(parts) + '</br>'
     return framework.replace('__CONTENT__', content)

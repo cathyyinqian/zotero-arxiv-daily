@@ -8,36 +8,52 @@ permissions:
 jobs:
   calculate-and-send:
     runs-on: ubuntu-latest
+    env:
+      TZ: Asia/Shanghai
+      PYTHONPATH: src
+      PYTHON_DOTENV_DISABLED: "1"
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
 
       - name: Setup uv
-        uses: astral-sh/setup-uv@v7.1.4
+        uses: astral-sh/setup-uv@1e862dfacbd1d6d858c55d9b792c756523627244
+        with:
+          enable-cache: false
 
+      - name: Install locked dependencies
+        run: uv sync --frozen --no-dev
 
-      - name: Run script
+      - name: Load custom settings
         env:
-          TZ: Asia/Shanghai
-          PYTHONPATH: src
+          CUSTOM_CONFIG: ${{ secrets.CUSTOM_CONFIG }}
+        run: |
+          if [ -n "$CUSTOM_CONFIG" ]; then
+            umask 077
+            printf '%s\n' "$CUSTOM_CONFIG" > config/custom.yaml
+          fi
+
+      - name: Read selected Zotero records
+        env:
           ZOTERO_ID: ${{ secrets.ZOTERO_ID }}
           ZOTERO_KEY: ${{ secrets.ZOTERO_KEY }}
+        run: .venv/bin/python scripts/cloud_digest.py prepare
+
+      - name: Rank papers and render the digest
+        env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_API_BASE: ${{ secrets.OPENAI_API_BASE || 'https://api.deepseek.com' }}
           LLM_ENABLED: ${{ vars.LLM_ENABLED || 'false' }}
           LLM_MODEL: ${{ vars.LLM_MODEL || 'deepseek-flash' }}
-          CUSTOM_CONFIG: ${{ vars.CUSTOM_CONFIG }}
-        run: |
-          if [ -n "$CUSTOM_CONFIG" ]; then
-            printf '%s\n' "$CUSTOM_CONFIG" > config/custom.yaml
-          fi
-          uv run --frozen python scripts/check_setup.py
-          uv run --frozen src/zotero_arxiv_daily/main.py executor.debug=true executor.dry_run=true executor.max_paper_num=3 executor.output_path=outputs/daily-preview.html
+        run: .venv/bin/python scripts/cloud_digest.py render --preview
 
-      - name: Save preview
-        uses: actions/upload-artifact@v4
+      - name: Save private preview
+        if: github.event.repository.private == true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: daily-preview
-          path: outputs/daily-preview.html
+          path: ${{ runner.temp }}/zotero-daily/daily-preview.html
           if-no-files-found: warn
-          retention-days: 7
+          retention-days: 1

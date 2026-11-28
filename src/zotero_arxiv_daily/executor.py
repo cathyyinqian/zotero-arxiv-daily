@@ -104,9 +104,9 @@ class Executor:
         return corpus
 
     
-    def run(self):
-        corpus = self.fetch_zotero_corpus()
-        corpus = self.filter_corpus(corpus)
+    def run(self, corpus: list[CorpusPaper] | None = None):
+        if corpus is None:
+            corpus = self.filter_corpus(self.fetch_zotero_corpus())
         if len(corpus) == 0:
             raise RuntimeError("No zotero papers found. Check your collection filters and ensure papers have abstracts.")
         all_papers = []

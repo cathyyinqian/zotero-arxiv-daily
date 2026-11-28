@@ -20,7 +20,12 @@ class LocalReranker(BaseReranker):
             logging.getLogger("huggingface_hub.utils._http").setLevel(logging.ERROR)
             warnings.filterwarnings("ignore", category=FutureWarning)
 
-        encoder = SentenceTransformer(self.config.reranker.local.model, trust_remote_code=True)
+        model = self.config.reranker.local.model
+        # Only this known model needs repository Python code; pin it to the tested snapshot.
+        options = {}
+        if model == "jinaai/jina-embeddings-v5-text-nano-retrieval":
+            options = {"revision": "ac5d898c8d382b17167c33e5c8af644a3519b47d", "trust_remote_code": True}
+        encoder = SentenceTransformer(model, **options)
         # Some CPU runners emulate BF16 slowly; keep the original model at FP32 on CPU.
         if encoder.device.type == "cpu":
             encoder.float()
