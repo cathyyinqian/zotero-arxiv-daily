@@ -17,6 +17,7 @@ def main(config:DictConfig):
     logger.add(
         sys.stdout,
         level=log_level,
+        diagnose=False,
         format="<green>{time:YYYY-MM-DD HH:mm:ss}</green> | <level>{level: <8}</level> | <cyan>{name}</cyan>:<cyan>{function}</cyan>:<cyan>{line}</cyan> - <level>{message}</level>"
     )
     
@@ -28,8 +29,15 @@ def main(config:DictConfig):
     if config.executor.debug:
         logger.info("Debug mode is enabled")
     
-    executor = Executor(config)
-    executor.run()
+    try:
+        executor = Executor(config)
+        executor.run()
+    except Exception as error:
+        if os.getenv("GITHUB_ACTIONS") != "true":
+            raise
+        # Public logs should not include SMTP responses, HTTP request details or data.
+        logger.error("Daily digest failed ({}). See the last completed step.", type(error).__name__)
+        raise SystemExit(1) from None
 
 if __name__ == '__main__':
     main()

@@ -4,11 +4,12 @@ from omegaconf import DictConfig, ListConfig
 from .utils import glob_match
 from .retriever import get_retriever_cls
 from .protocol import CorpusPaper
-import random
+from functools import cache
 from datetime import datetime
 from pathlib import Path
 from .reranker import get_reranker_cls
 from .construct_email import render_email
+from .translation import translate_selected_papers
 from .utils import send_email
 from openai import OpenAI
 from tqdm import tqdm
@@ -44,11 +45,26 @@ class Executor:
             self.openai_client = OpenAI(api_key=config.llm.api.key, base_url=config.llm.api.base_url)
     def fetch_zotero_corpus(self) -> list[CorpusPaper]:
         logger.info("Fetching zotero corpus")
-        zot = zotero.Zotero(self.config.zotero.user_id, 'user', self.config.zotero.api_key)
-        collections = zot.everything(zot.collections())
+        try:
+            zot = zotero.Zotero(self.config.zotero.user_id, 'user', self.config.zotero.api_key)
+            collections = zot.everything(zot.collections())
+            corpus = zot.everything(zot.items(itemType='conferencePaper || journalArticle || preprint'))
+        except Exception as error:
+            # API exceptions may include a request URL and the response body.
+            raise RuntimeError(f"Could not read the Zotero library ({type(error).__name__}).") from None
         collections = {c['key']:c for c in collections}
-        corpus = zot.everything(zot.items(itemType='conferencePaper || journalArticle || preprint'))
         corpus = [c for c in corpus if c['data']['abstractNote'] != '']
+        roots = set(self.config.zotero.get('include_collection_keys') or [])
+        if roots:
+            @cache
+            def selected(key):
+                collection = collections.get(key)
+                if not collection:
+                    return False
+                parent = collection['data']['parentCollection']
+                return key in roots or (bool(parent) and selected(parent))
+
+            corpus = [c for c in corpus if any(selected(key) for key in c['data']['collections'])]
         def get_collection_path(col_key:str) -> str:
             if p := collections[col_key]['data']['parentCollection']:
                 return get_collection_path(p) + '/' + collections[col_key]['data']['name']
@@ -67,7 +83,6 @@ class Executor:
     
     def filter_corpus(self, corpus:list[CorpusPaper]) -> list[CorpusPaper]:
         if self.include_path_patterns:
-            logger.info(f"Selecting zotero papers matching include_path: {self.include_path_patterns}")
             corpus = [
                 c for c in corpus
                 if any(
@@ -77,7 +92,6 @@ class Executor:
                 )
             ]
         if self.ignore_path_patterns:
-            logger.info(f"Excluding zotero papers matching ignore_path: {self.ignore_path_patterns}")
             corpus = [
                 c for c in corpus
                 if not any(
@@ -86,10 +100,7 @@ class Executor:
                     for pattern in self.ignore_path_patterns
                 )
             ]
-        if self.include_path_patterns or self.ignore_path_patterns:
-            samples = random.sample(corpus, min(5, len(corpus)))
-            samples = '\n'.join([c.title + ' - ' + '\n'.join(c.paths) for c in samples])
-            logger.info(f"Selected {len(corpus)} zotero papers:\n{samples}\n...")
+        logger.info("Selected {} Zotero papers", len(corpus))
         return corpus
 
     
@@ -125,7 +136,10 @@ class Executor:
         elif not self.config.executor.send_empty:
             logger.info("No new papers found. No email will be sent.")
             return
-        email_content = render_email(reranked_papers)
+        bilingual = self.config.email.get("bilingual", False)
+        if bilingual and reranked_papers:
+            translate_selected_papers(reranked_papers)
+        email_content = render_email(reranked_papers, bilingual=bilingual)
         if self.config.executor.get("dry_run", False):
             output_path = Path(self.config.executor.get("output_path", "outputs/daily-preview.html")).expanduser()
             output_path.parent.mkdir(parents=True, exist_ok=True)

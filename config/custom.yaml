@@ -2,19 +2,10 @@
 zotero:
   user_id: ${oc.env:ZOTERO_ID,''}
   api_key: ${oc.env:ZOTERO_KEY,''}
-  include_path:
-    - "25-11-3-开题"
-    - "25-11-3-开题/**"
-    - "25-5-26 景观感知SCI"
-    - "25-5-26 景观感知SCI/**"
-    - "C1 分类文献/景观感知landscape perception"
-    - "C1 分类文献/景观感知landscape perception/**"
-    - "C1 分类文献/数据驱动"
-    - "C1 分类文献/数据驱动/**"
-    - "C1 分类文献/循证设计Evidence Design"
-    - "C1 分类文献/循证设计Evidence Design/**"
+  include_collection_keys: ["YYINZXY3", "WSI92Q9B", "YVQRUH49", "GNVTPVTZ", "YAGQZXEC"]
 
 email:
+  bilingual: true
   sender: ${oc.env:SENDER,''}
   receiver: ${oc.env:RECEIVER,''}
   smtp_server: smtp.163.com
