@@ -1,0 +1,33 @@
+name: Clear selected run logs
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/clear-selected-logs.yml']
+permissions: {}
+jobs:
+  clear:
+    if: github.repository == 'cathyyinqian/zotero-arxiv-daily' && github.event.before == '427f8ab8345b7df9afe12f4121a6f36386a1191f'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - name: Remove the selected log archives
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          import os
+          import urllib.request
+          endpoint = 'https://api.github.com/repos/cathyyinqian/zotero-arxiv-daily/actions/runs/'
+          run_ids = (45937009128, 45752074685, 45549102122, 45335401946, 45099072307, 44973595554, 44858705730, 44663521560, 44447912278, 44229577931, 44024031465, 44020816323, 44020380156)
+          for run_id in run_ids:
+              request = urllib.request.Request(
+                  f'{endpoint}{run_id}/logs', method='DELETE',
+                  headers={'Authorization': 'Bearer ' + os.environ['GH_TOKEN'],
+                           'Accept': 'application/vnd.github+json'},
+              )
+              with urllib.request.urlopen(request, timeout=20) as response:
+                  if response.status != 204:
+                      raise RuntimeError(f'Unexpected status {response.status}')
+              print(f'Removed logs for run {run_id}')
